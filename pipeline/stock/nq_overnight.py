@@ -88,6 +88,11 @@ def overnight(bars: pd.DataFrame, tdays: list[pd.Timestamp]) -> list[dict]:
                       "_prev": cut - pd.Timedelta(hours=15), "_end": tail.index[-1],
                       "pct": round((o / base - 1) * 100, 2) + 0,  # +0 归一化 -0.0
                       "base": round(float(base), 2), "partial": True})
+    # A股已收盘(cut)但之后尚无新 bar(如平安夜/圣诞: A股 12-25 开市, CME 02:14 提前收且全天休市):
+    # items[-1] 会停在前一完整点(无 partial), 若不附带下一窗口基准, 次日 CME 开盘时前端实时 bar
+    # 里也没有 15:00:00, 会把早盘实时行情全丢掉。挂上 next 供前端越过 cut 时切窗。
+    elif items and not pd.isna(base) and items[-1]["_end"] < cut:
+        items[-1]["next"] = [cut.strftime("%Y-%m-%d %H:%M"), round(float(base), 2)]
 
     # 最新窗口分时: 上一A股收盘(15:00)=0 到 窗口末尾, 供 QdiiPage 隔夜分时图
     if items:

@@ -31,10 +31,27 @@ def test_complete_point():
 
 
 def test_cme_holiday_skipped():
-    """当日晨间无 bar(美国假日) -> 该日不出点, 不影响其它日。"""
+    """当日晨间无 bar(美国假日) -> 该日不出点, 并在末条挂 next 供次日开盘切窗。"""
     items = overnight(bars(("2026-07-20 15:00", 100.0),
                            ("2026-07-21 09:30", 101.0)), [MON, TUE, WED])
     assert [it["d"] for it in items] == ["2026-07-21"], items
+    assert items[-1]["next"] == ["2026-07-22 15:00", 101.0], items
+
+
+def test_cme_early_close_holiday_sets_next():
+    """平安夜提前收盘 + 圣诞 A股开市但 CME 全休 -> 不丢完整点, 且挂 next=[12-25 15:00, 02:14价]。"""
+    thu = pd.Timestamp("2026-12-24")
+    fri = pd.Timestamp("2026-12-25")
+    wed = pd.Timestamp("2026-12-23")
+    items = overnight(bars(("2026-12-23 15:00", 100.0),
+                           ("2026-12-24 09:30", 101.43),
+                           ("2026-12-24 15:00", 102.0),
+                           ("2026-12-25 02:14", 102.5)), [wed, thu, fri])
+    assert len(items) == 1, items
+    it = items[0]
+    assert (it["d"], it["pct"]) == ("2026-12-24", 1.43), it
+    assert "partial" not in it, it
+    assert it["next"] == ["2026-12-25 15:00", 102.5], it
 
 
 def test_rebase_after_1500():

@@ -24,13 +24,19 @@ const tipOr = (o) => (MOBILE ? { show: false } : o);
 // 静态 path (nq_data.js, 上一收盘→缓存末) + 进行中时叠加实时 minLine tail(今06:00→now, 按 base 换算 pct)。
 // NQ 闭市时段不占位(避免空白); 节假日按工作日近似(CI 收盘后校正)。
 const NQ_YR = +(NQ?.updated || "").slice(0, 4) || new Date().getFullYear();
-// CME 闭市(北京时间): 每日 05:00-06:00 维护; 周末 周六06:00 - 周一06:00。
+// CME 闭市按芝加哥时间(America/Chicago)判, 借 Intl 自动跟随夏/冬令时:
+// 每日 16:00-17:00 CT 维护; 周五 16:00 CT 收盘 -> 周日 17:00 CT 开盘。
+// (夏令时 = 北京 05:00-06:00 维护、周六 05:00~周一 06:00; 冬令时顺延 1 小时至 06:00-07:00)
+const ctFmt = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/Chicago", weekday: "short", hour: "2-digit", hour12: false,
+});
 function nqClosed(t) {
-  const d = t.getDay(), h = t.getHours();
-  if (h === 5) return true; // 每日维护窗口
-  if (d === 6) return h >= 6; // 周六: 05:00 收周五盘后整周末闭市
-  if (d === 0) return true; // 周日
-  if (d === 1) return h < 6; // 周一 06:00 开盘前
+  const p = Object.fromEntries(ctFmt.formatToParts(t).map((x) => [x.type, x.value]));
+  const wd = p.weekday, h = +p.hour % 24;
+  if (h === 16) return true; // 每日维护窗口
+  if (wd === "Fri") return h >= 16; // 周五收盘后整周末闭市
+  if (wd === "Sat") return true;
+  if (wd === "Sun") return h < 17; // 周日 17:00 CT 开盘前
   return false;
 }
 const nqLblDate = (lbl) => new Date(NQ_YR, +lbl.slice(0, 2) - 1, +lbl.slice(3, 5), 15, 0);
@@ -40,8 +46,11 @@ function nqFrame(startLbl) {
   do { e.setDate(e.getDate() + 1); } while (e.getDay() % 6 === 0); // 下一工作日
   e.setHours(15, 0, 0, 0);
   const out = [], p2 = (n) => String(n).padStart(2, "0");
+  let prevH = -1, closed = false; // 芝加哥时区整小时偏移, 按小时缓存省去 1400+ 次 Intl 调用
   for (let t = new Date(s); t <= e; t.setMinutes(t.getMinutes() + 1)) {
-    if (nqClosed(t)) continue; // 闭市不占位
+    const hk = Math.floor(t.getTime() / 36e5);
+    if (hk !== prevH) { closed = nqClosed(t); prevH = hk; }
+    if (closed) continue; // 闭市不占位
     out.push(`${p2(t.getMonth() + 1)}-${p2(t.getDate())} ${p2(t.getHours())}:${p2(t.getMinutes())}`);
   }
   return out;
@@ -53,6 +62,18 @@ const nqPx = (b) => +b[b.length - 5];
 // A股 15:00 一过就换隔夜窗口: 拿实时 bar 里的当日 15:00 价当新基准, 不等 CI(18:00)。
 // 同 nq_overnight.py 的 crossed 逻辑; 节假日按工作日近似, CI 收盘后校正。
 function nqRebase(item, live) {
+  // 休市后首个开盘盘(如圣诞): 静态数据停在前一完整点但带 next=[cut, base],
+  // 实时 bar 越过 cut 即切到新窗口(此时 live 里没有 cut 那根 15:00:00)。
+  if (item.next && nqTs(live[live.length - 1]) > item.next[0] + ":00") {
+    const [nt, nb] = item.next;
+    item.base = nb;
+    item.pct = 0;
+    item.partial = true;
+    item.d = nt.slice(0, 10);
+    item.t = nt;
+    item.path = [[nt.slice(5, 16), 0]];
+    delete item.next;
+  }
   const s0 = nqLblDate(item.path[0][0]); // 当前窗口起点
   let hit = null;
   for (const b of live) {
@@ -224,7 +245,7 @@ function NqCard({ tick }) {
     // 3s(那是 Level-1 逐笔、6KB、上游 3s 一切片, 不可比)。
     // 闭市(CME 每日 5:00-6:00 维护 + 周末)不轮询, 页面挂着过夜/过周末不空转 —— 但开页
     // 必取一次: 静态 path 只到上次 CI, 闭市时那一次补的正是收盘前的尾巴。
-    // 手动刷新按钮不受门禁管。nqClosed 按设备本地时间判, 同本页其余时间逻辑。
+    // 手动刷新按钮不受门禁管。nqClosed 按芝加哥时间(America/Chicago)判, 自动跟随夏/冬令时。
     // tick = 页面下拉刷新的计数: 变了就重挂轮询, 重挂那一拍算「开页」, 同样不看门禁。
     let first = true;
     return poll(() => {
