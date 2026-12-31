@@ -262,7 +262,7 @@ export default function DcaPage() {
           <span className="u">主动卖出</span>
         </div>
         <div className="tile">
-          <span className="k">加减仓差值</span>
+          <span className="k">差值</span>
           {/* 沿用原口径固定标红, 不随正负变色 */}
           <span className="v pos">
             {S.left < 0 ? "−" : "+"}
