@@ -21,7 +21,7 @@ import requests
 from pipeline.paths import WEB_DATA
 
 
-# 完整浏览器 UA + Accept。ndx_pe / qdii_premium 也走这个 fetch(): 有的源(Cloudflare 那类)
+# 完整浏览器 UA + Accept。qdii_premium 也走这个 fetch(): 有的源(Cloudflare 那类)
 # 对裸 "Mozilla/5.0" 直接 403, 带全这两个头才放行; 腾讯/东财照样认。
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "

@@ -26,7 +26,6 @@ stock.index_perf      腾讯/新浪/中证/同花顺 ─────────
 stock.bond_rate       中国货币网 ────────────────────────────────→ bond_data.js   → BondPage
 stock.nq_overnight    新浪外盘 NQ  → cache/nq_min.parquet ───────→ nq_data.js     → QdiiPage
 stock.us_perf         腾讯美股日线 ──────────────────────────────→ us_data.js     → QdiiPage(页底行情表)
-stock.ndx_pe          worldperatio 纳指100 市盈率 ───────────────→ pe_data.js     → DcaPage(估值档位)
 stock.qdii_premium    东财净值 + 腾讯日线(增量, 历史存在输出里) ──→ qdii_premium_data.js → QdiiPage(溢价走势)
 housing.scrape_housing_data 统计局 → data/70城房价.json + data/raw/ ┐
 housing.generate_js_data ────────────────────────────────────────┴→ housingData.generated.js → HousingPage
@@ -45,7 +44,6 @@ python -m pipeline.stock.index_perf               # 15 个宽基/特色/港股�
 python -m pipeline.stock.bond_rate                # 10Y/30Y 国债活跃券收益率
 python -m pipeline.stock.nq_overnight             # 纳指期货隔夜涨跌 + 分时
 python -m pipeline.stock.us_perf                  # 纳指100+标普500+七巨头 日/周/月/年涨跌幅
-python -m pipeline.stock.ndx_pe                   # 纳指100 市盈率近 20 年百分位(定投页估值档位)
 python -m pipeline.stock.qdii_premium             # 易方达纳指 159696 每日溢价率(增量; 删输出文件即全量)
 
 # 房价
@@ -60,7 +58,6 @@ python -m tests.test_turnover_margin     # 成交额两市相加 / 两融翻页 
 python -m tests.test_nq_overnight        # NQ 隔夜窗口逻辑(合成 bar)
 python -m tests.test_bond_rate           # 活跃券选取(合成成交行)
 python -m tests.test_us_perf             # 日/周/月/年基准选取(合成日线)
-python -m tests.test_ndx_pe              # 纳指PE 页面解析 + 20 年窗口百分位(合成 HTML)
 python -m tests.test_qdii_premium        # 溢价率增量翻页 / 断档补齐 / 合并覆盖(合成净值页)
 python -m tests.test_parse               # 房价 parser 回归
 
@@ -134,12 +131,6 @@ ECharts 读不到 CSS 变量，建图的 effect 里用 `theme.js` 的 `vars()` /
 「当日」取快照 `[30]` 的日期而非本机日期，周末看的是上个交易日。卖出分支 2026-10-16 对过账（卖 10700 股，+1,028.10 / +1.96% 逐位一致）：昨日持仓是倒推出来的、已含当天卖掉的股数，卖出那笔记 (成交价 − 现价) 抵掉重复部分，别改回 (成交价 − 昨收)，那样会算重（当天算出 +1,488.20）。
 对账要看 App 持仓股那一行，不是账户页头——页头混着国债逆回购收益。
 标的认定靠「现价 + 涨跌幅」对快照，不靠简称——同花顺的「纳100ETF」= 易方达 `sz159696`。
-页底的「定投+」策略卡是手抄的用户笔记，只做展示；估值定额那排 10 档按 `pe_data.js` 高亮当前档：
-`stock/ndx_pe.py` 从 worldperatio 网页里抠当前市盈率（正文那句 `calculated on`）和月度历史
-（Highcharts 的 `detailPE_data`，1990 起，`Date.UTC` 月份从 0 起），百分位 = 近 20 年月度点里低于当前值的
-占比（不含当月点）。**免费源只有它够 20 年**：蛋卷 `index_eva/pe_history/NDX` 每周一点但 2016 年才起，
-akshare 的韭圈儿接口已删，理杏仁开放平台有 `us/index/fundamental`（实测 401 而非 404）但要付费 token。
-历史是月度不是日度，对周定投换档无碍。挂在 `us.yml`（美股收盘后）`continue-on-error`，页面改版即抛错不写。
 
 **图表零件在 `app/src/chartBase.js`，表格零件在 `app/src/table.jsx`**（`useSort` / `Pct`）。
 `chartBase.js` 被 QDII / A股 / 定投三页共用，`table.jsx` 目前只有 QDII 页在用；新页面要用直接 import，别再各页复制一份。
@@ -164,7 +155,7 @@ akshare 的韭圈儿接口已删，理杏仁开放平台有 `us/index/fundamenta
   - 银行间 9:00-17:00 交易、20:00 定版，所以 `update.yml` 的两条 cron 里 **北京 18:00 那条才是准的**，16:30 那条写的是盘中快照（会被 18:00 覆盖）。`continue-on-error` 单独跑。改 `pick()` 跑 `tests/test_bond_rate.py`（期限解析 / 量最大 / 排除政金债与桶外 / 空收益率 / 空桶抛错 / 收益率出格 / `'---'` 成交量 / 桶不重叠 / 七个桶各落到新券，全离线）。
   - 其余源实测：东财 push2 无银行间债（`100.CN10Y` 全 `rc:100`，`searchapi` 搜 `250011`/`记账式` 全空）；新浪 `bond.finance.sina.com.cn/hq/gb/daily?symbol=CN10YT` 是活跃券口径日线（7/31 收 1.695，与本源差 1bp）可作备源，但配套的 `hq/gb/min` 只有 26 个点还断档，别当分时用；中债官方曲线 `ak.bond_china_yield()` 与 `ak.bond_zh_us_rate()`（7/31 中国10Y 1.7141）是插值曲线非活跃券，T+1 晚才出；国债期货 `hq.sinajs.cn/list=nf_T0,nf_TL0`（T=10Y、TL=30Y）实时但只有价格没有收益率。
 - **纳指期货隔夜卡片**：`stock/nq_overnight.py` 拉新浪外盘 NQ 分时（`GlobalFuturesService.getGlobalFuturesMinLine`，只返回当前一个盘 ~1380 根 1min），按 dt 去重累积进 `cache/nq_min.parquet`，算「前一 A 股交易日 15:00 → 当日 9:30（北京）」涨跌幅，末尾附半程点（最后交易日 15:00 → 最新 bar，`partial:true`，前端标「截至」，次日被完整点替代）→ 导出 `nq_data.js`，`QdiiPage` 顶部卡片渲染 hero 数字 + 分时曲线（无点位自动隐藏）。**`nq_data.js` 只含最新一个窗口**（`main()` 里 `overnight(...)[-1:]`）：分时曲线 `path` 本来就只挂在 `items[-1]` 上，前端拿到最后一条之后再没碰过更早的点，导出它们是纯死数据。`cache/nq_min.parquet`（模块里叫 `MIN_BARS`）同理按 `KEEP_DAYS=15` 滚动裁剪——窗口常态跨 1 天、跨周末 3 天、**国庆最长 8 天**（09-30 15:00 → 10-08 09:30），15 天是这条底线加 `nq_night.yml` 漏跑一两次的余量；不裁则每工作日 +~1300 行无上限增长，而两个 workflow 每天各重写提交一次整份 parquet。半程点盘中陈旧：`QdiiPage` 客户端直连新浪 MinLine（`<script>` 注入绕 CORS，`stock2` 接口无防盗链）开页自刷 + 每 8s 自动轮询（base 固定只重算实时价）；过了 A 股 15:00 前端 `nqRebase()` 自己换窗口（拿实时 bar 里当日 15:00 价当新基准，同 py 端 `crossed` 逻辑），否则 15:00~18:00 曲线卡在旧窗口右边界，故不再需要开盘前 CI 跑（8:45 那个已删；但见下方 `nq_night.yml`，那个是补历史 bar 的，别混淆）。新浪外盘 NQ MinLine 实测延迟约 1 分钟（当前分钟 bar 形成中），非早前标注的 10 分钟；海外期货无免费逐笔源，1min bar 已是最快。交易日历取已入库的 `turnover_data.js` 日期列（沪深有成交额的日子就是交易日；那边未收盘不写当日，所以盘中不会提前出现今天；它在 `update.yml` 里排在 `nq_overnight` 前面），CME 假日晨盘无 bar 自动跳过该日。CI `continue-on-error` 单独跑。注意 MinLine 每天 6:00 切新盘，「昨 18:00→今 5:00」的 bar 只能在切盘前抓：`nq_night.yml` cron UTC 20:00 + 21:00（北京 4:00 / 5:00）专补这段——NQ 每日 5:00 收盘，5:00~6:00 抓到的必是刚收完的完整整夜盘。**两条不是冗余**：单条的容错只有 1 小时，2026-08-28 实际发生过 Actions 迟到 3 小时（08:05 才起），旧盘已切走，曲线从前一晚 21:32 断到 06:00 且不可补（上游只留当前盘）。4:00 那条抓半程夜盘，bar 累积进 parquet，5:00 那条补尾巴；5:00 再迟到也只缺 4:00~5:00 一小时。少了它分时曲线会从上次抓取时刻断到次日 6:00（指标只需两端点，断的只是曲线）。前端 `nqClosed()` 把 CME 闭市时段（每日 5:00-6:00 维护、周六 6:00→周一 6:00）从类目轴剔除，不留空槽。东财 push2his 备选源已试过，对非浏览器请求限流断连，弃用。改 `overnight()` 前先跑 `tests/test_nq_overnight.py`（合成 bar，覆盖完整点 / CME 假日跳过 / 过 15:00 换窗 / 周末不换窗四条分支）。
-- **美股行情表（`QdiiPage` 页底的 `PerfCard`）**：`stock/us_perf.py` 拉腾讯美股日线（`usfqkline/get`，`usNDX` / `usINX` + 七巨头 `usAAPL.OQ` 之类，一次 400 根 ≈1.6 年，足够覆盖上年末+上月末两个基准）→ 算今日/本周/本月/今年以来涨跌幅（`perf()`，今日那列 `cut` = 最新那根本身 → 基准是前一根）→ `us_data.js`（只有 `items`），纯静态表格不轮询，默认今年以来降序。四个口径共用 `pct(s, cut)`（cut 之前最后一根收盘为基准），本周 cut = 最新那根所在周的周一。原先是独立的「美股纳指100」页（`#/us`，另有 QQQ 前 10 大权重股 + 财报三列、行业权重两张表），2026-11 整页撤掉，这张表并进 QDII 页，权重/行业/财报的抓取（stockanalysis、纳斯达克 earnings-surprise、东财利润表）一起删了，要找回去翻 git 历史。指数走 `data.day`、个股走 `data.qfqday`（前复权，拆股后才对得上）。**基准月份/年份取自最新那根 bar 的日期而非 `now()`**：美股按纽约交易日算，北京凌晨跑 CI 时 `now()` 已是次日，月初/年初会取错基准。单只失败（含缺基准）即整体抛错不写文件（只有腾讯一个源，无处降级），页面保留上次的 `us_data.js`，CI `continue-on-error`。沿用站内红涨绿跌口径（非美股惯例）。改 `pct()` / `perf()` 前跑 `tests/test_us_perf.py`。`fetch()`（完整浏览器 UA + 3 次重试，只重 HTTP 层）留在这个模块里是因为 `ndx_pe` / `qdii_premium` 都 import 它。**cron 独立成 `us.yml`（`us-market`）**，不挂在 daily-update 上：① 美股 16:00 ET 收盘 = 北京 04:00(夏)/05:00(冬)，腾讯日线当天早上就有，daily-update 的第二条 cron（北京 18:00）对美股零增量——美股 21:30 才开盘，跑了只是白提交一次；② 周末缺口只有单独排期才能补：美东周五盘北京周六 04:00 才收，挂在 1-5 的 cron 上要等到北京周一 16:30 才上页面，陈旧 2 天半。所以是单独一条 **UTC 23:00 周一~周五 = 北京周二~周六 07:00**（一天一次，正好盖住美股 5 个交易日的收盘，无重复）。**别写成 `0-4`（北京周一~周五 07:00）**：北京周一之前最近的美股盘就是周五，行情与周六那次全同，白跑一趟；丢了周六那次周末又挂 2 天半陈旧数据。**07:00 不是 06:00** 是为冬令时留余量：收盘后腾讯日线约 2 小时可用（北京 06:12 实测抓到当日线），06:00 冬天只剩 1 小时；Actions cron 实测延迟 11~71 分钟，07:00 落地在 07:10~08:15。代价是没有 18:00 那次免费重试，单次失败要等下一个工作日——所以 GET 都包了重试。**`us_data.js` 刻意不带 `updated`**：那是脚本跑的时刻不是数据的时刻，空跑也照样刷新；每行自带的 `date` 才是真口径，想知道 CI 何时跑的看 git log。
+- **美股行情表（`QdiiPage` 页底的 `PerfCard`）**：`stock/us_perf.py` 拉腾讯美股日线（`usfqkline/get`，`usNDX` / `usINX` + 七巨头 `usAAPL.OQ` 之类，一次 400 根 ≈1.6 年，足够覆盖上年末+上月末两个基准）→ 算今日/本周/本月/今年以来涨跌幅（`perf()`，今日那列 `cut` = 最新那根本身 → 基准是前一根）→ `us_data.js`（只有 `items`），纯静态表格不轮询，默认今年以来降序。四个口径共用 `pct(s, cut)`（cut 之前最后一根收盘为基准），本周 cut = 最新那根所在周的周一。原先是独立的「美股纳指100」页（`#/us`，另有 QQQ 前 10 大权重股 + 财报三列、行业权重两张表），2026-11 整页撤掉，这张表并进 QDII 页，权重/行业/财报的抓取（stockanalysis、纳斯达克 earnings-surprise、东财利润表）一起删了，要找回去翻 git 历史。指数走 `data.day`、个股走 `data.qfqday`（前复权，拆股后才对得上）。**基准月份/年份取自最新那根 bar 的日期而非 `now()`**：美股按纽约交易日算，北京凌晨跑 CI 时 `now()` 已是次日，月初/年初会取错基准。单只失败（含缺基准）即整体抛错不写文件（只有腾讯一个源，无处降级），页面保留上次的 `us_data.js`，CI `continue-on-error`。沿用站内红涨绿跌口径（非美股惯例）。改 `pct()` / `perf()` 前跑 `tests/test_us_perf.py`。`fetch()`（完整浏览器 UA + 3 次重试，只重 HTTP 层）留在这个模块里是因为 `qdii_premium` 也 import 它。**cron 独立成 `us.yml`（`us-market`）**，不挂在 daily-update 上：① 美股 16:00 ET 收盘 = 北京 04:00(夏)/05:00(冬)，腾讯日线当天早上就有，daily-update 的第二条 cron（北京 18:00）对美股零增量——美股 21:30 才开盘，跑了只是白提交一次；② 周末缺口只有单独排期才能补：美东周五盘北京周六 04:00 才收，挂在 1-5 的 cron 上要等到北京周一 16:30 才上页面，陈旧 2 天半。所以是单独一条 **UTC 23:00 周一~周五 = 北京周二~周六 07:00**（一天一次，正好盖住美股 5 个交易日的收盘，无重复）。**别写成 `0-4`（北京周一~周五 07:00）**：北京周一之前最近的美股盘就是周五，行情与周六那次全同，白跑一趟；丢了周六那次周末又挂 2 天半陈旧数据。**07:00 不是 06:00** 是为冬令时留余量：收盘后腾讯日线约 2 小时可用（北京 06:12 实测抓到当日线），06:00 冬天只剩 1 小时；Actions cron 实测延迟 11~71 分钟，07:00 落地在 07:10~08:15。代价是没有 18:00 那次免费重试，单次失败要等下一个工作日——所以 GET 都包了重试。**`us_data.js` 刻意不带 `updated`**：那是脚本跑的时刻不是数据的时刻，空跑也照样刷新；每行自带的 `date` 才是真口径，想知道 CI 何时跑的看 git log。
 - **全市场成交额（`AStockPage` 第二张图，指数排名下面）**：`stock/turnover_margin.py` 的 `export_turnover()` 拉同花顺 `/a-share-index/prices/historical`（与微盘股/可转债同一个接口，返回体里除 `close_price` 外还带 `turnover`（成交额，元）和 `volume`，白拿）→ 沪 `000001.SH` + 深 `399001.SZ` 相加 → `turnover_data.js`（近 5 年日频，1210 天，25KB）。页面上有区间筛选（今年以来 / 近 1、3、5 年，默认今年以来，`select.pick` 下拉框），成交额、两融各一个 effect，换区间只重建那一张。约束：
   - **深证成指返回的是全深市成交额而不是成分股**（与深证综指 `399106` 逐位一致，也与东财 push2his 对得上），所以两个代码就够，别去凑成分股。**北交所拿不到**（`899050` 无论 `.BJ` 还是 `.SH` 都回 `Unknown thscode`），占比 <1%，图注里写明不含。
   - **窗口超 ~5 年会静默回空而不是报错**：实测 `TURNOVER_DAYS=1826` 天回 1210 根，1830 天回 0 根；跨 10 年时它 `code=1003` 说的 "at most 10 years" 是骗人的（6 年就空了）。所以拿到空 item 必须抛错，别写出一份空数据；要更长历史只能按 5 年分段拼。
