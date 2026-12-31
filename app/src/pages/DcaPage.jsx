@@ -26,29 +26,17 @@ const held = (t) => Math.floor((Date.now() - day(t)) / 864e5);
 // 混进来看不出加仓/减仓的成色。
 const SINCE = "2026-06-29";
 
-const WEEK = 7 * 864e5;
 const monday = (t) => {
   const d = day(t);
   d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
   return +d;
 };
-const ymd = (ms) => {
-  const d = new Date(ms);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
 
 /**
- * 自 SINCE 起：周定投、定投缺失、加仓(其余买入)、减仓(全部卖出)、加仓剩余(加仓 − 减仓)。
+ * 自 SINCE 起：周定投、加仓(其余买入)、减仓(全部卖出)、加仓剩余(加仓 − 减仓)。
  * 周定投 = 每周第一笔买入(恒定不变) + 行尾标了 "定投" 的买入(用户特别指定的额外定投，
  * 一周可以有多笔)。其余买入算加仓。
- *
- * 缺口：规则是每周至少一笔定投。整周没有买入 = 缺一周(本周还没过完不算)；之后某周定投
- * 多于一笔，多出来的一笔补掉一次缺口。只往回补不预存 —— 没欠的时候多投
- * 不攒成额度，否则「先连投两笔、下周不投」也成了合规。
- * 没认交易日历：整周休市(春节那周)会被记成缺口，到时候在 CLOSED 里加那周的周一。
  */
-const CLOSED = new Set([]);
-
 function swing(trades) {
   const weeks = new Map(); // 周一 → 当周定投在 trades 里的下标
   let dca = 0, dcaN = 0, add = 0, addN = 0, cut = 0, cutN = 0;
@@ -71,18 +59,7 @@ function swing(trades) {
   // 明细表按它打「定投」。存下标不存时间：同一秒可以有两笔(2026-10-22 15:00 定投 1000 + 加仓 5000)，
   // 按时间认会把加仓那笔也标成定投。
   const dcaAt = new Set([...weeks.values()].flat());
-  let missed = 0, owed = 0; // 累计缺的周数 / 其中还没补上的
-  const thisWeek = monday(ymd(Date.now()));
-  for (let w = monday(SINCE); w <= thisWeek; w += WEEK) {
-    if (CLOSED.has(ymd(w))) continue;
-    const ts = weeks.get(w) || [];
-    if (!ts.length && w < thisWeek) {
-      missed++;
-      owed++;
-    }
-    owed -= Math.min(owed, Math.max(ts.length - 1, 0)); // 多出来的定投补之前的缺口
-  }
-  return { dca, dcaN, add, addN, cut, cutN, left: add - cut, dcaAt, missed, owed };
+  return { dca, dcaN, add, addN, cut, cutN, left: add - cut, dcaAt };
 }
 
 // 现价虚线：轮询每变一次价就重画整张图太浪费，单拎出来走 setOption 增量更新。
@@ -272,14 +249,7 @@ export default function DcaPage() {
         <div className="tile">
           <span className="k">周定投</span>
           <span className="v">{S.dca.toLocaleString()}<small>股 · {S.dcaN} 笔</small></span>
-          <span className="u">每周第一笔 + 指定</span>
-        </div>
-        <div className="tile lack">
-          <span className="k">定投缺失</span>
-          <span className="v">{S.owed}<small>笔</small></span>
-          <span className="u">
-            累计缺 {S.missed} 笔 · 已补 {S.missed - S.owed} 笔
-          </span>
+          <span className="u">每周第一笔</span>
         </div>
         <div className="tile">
           <span className="k">加仓</span>
@@ -289,12 +259,16 @@ export default function DcaPage() {
         <div className="tile">
           <span className="k">减仓</span>
           <span className="v">{S.cut.toLocaleString()}<small>股 · {S.cutN} 笔</small></span>
-          <span className="u">
-            <b className="net">
-              加减仓差值 {S.left < 0 ? "−" : "+"}
-              {Math.abs(S.left).toLocaleString()} 股
-            </b>
+          <span className="u">主动卖出</span>
+        </div>
+        <div className="tile">
+          <span className="k">加减仓差值</span>
+          {/* 沿用原口径固定标红, 不随正负变色 */}
+          <span className="v pos">
+            {S.left < 0 ? "−" : "+"}
+            {Math.abs(S.left).toLocaleString()}<small>股</small>
           </span>
+          <span className="u">加仓 − 减仓</span>
         </div>
       </div>
 
